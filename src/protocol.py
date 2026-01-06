@@ -478,3 +478,30 @@ class Protocol:
             })
         
         return clients
+
+    # ==================== Kick Message Builders ====================
+    
+    @staticmethod
+    def build_admin_kick(pseudo: str, reason: str = '') -> bytes:
+        """Build ADMIN_KICK message to kick a user"""
+        payload = Protocol.encode_string(pseudo) + Protocol.encode_string_16(reason)
+        return Protocol.encode_message(MessageType.ADMIN_KICK, payload)
+    
+    @staticmethod
+    def parse_admin_kick(payload: bytes) -> Tuple[str, str]:
+        """Parse ADMIN_KICK payload, returns (pseudo, reason)"""
+        pseudo, offset = Protocol.decode_string(payload, 0)
+        reason, _ = Protocol.decode_string_16(payload, offset)
+        return pseudo, reason
+    
+    @staticmethod
+    def build_kicked(reason: str) -> bytes:
+        """Build KICKED notification message sent to the kicked user"""
+        payload = Protocol.encode_string_16(reason)
+        return Protocol.encode_message(MessageType.KICKED, payload)
+    
+    @staticmethod
+    def parse_kicked(payload: bytes) -> str:
+        """Parse KICKED payload, returns reason"""
+        reason, _ = Protocol.decode_string_16(payload, 0)
+        return reason

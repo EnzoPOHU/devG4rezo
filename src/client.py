@@ -412,6 +412,15 @@ class ChatClient:
                     else:
                         print(f"\n*** {user} a quitté le salon {room} ***")
                 
+                elif msg_type == MessageType.KICKED:
+                    reason = Protocol.parse_kicked(payload)
+                    if self._message_handlers.get('kicked'):
+                        self._message_handlers['kicked'](reason)
+                    else:
+                        print(f"\n*** Vous avez été expulsé: {reason} ***")
+                    self.connected = False
+                    break
+                
                 elif msg_type == MessageType.ERROR:
                     error_code, message = Protocol.parse_error(payload)
                     print(f"\nErreur: {message}")
