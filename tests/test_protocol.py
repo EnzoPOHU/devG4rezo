@@ -304,5 +304,60 @@ class TestErrorCode(unittest.TestCase):
         self.assertEqual(ErrorCode.SERVER_FULL, 0x06)
 
 
+class TestAdminMessages(unittest.TestCase):
+    """Test admin message encoding/decoding (Story #09)"""
+    
+    def test_build_admin_auth(self):
+        """Test building ADMIN_AUTH message"""
+        token = "secret_admin_token"
+        msg = Protocol.build_admin_auth(token)
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.ADMIN_AUTH)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        parsed_token = Protocol.parse_admin_auth(payload)
+        self.assertEqual(parsed_token, token)
+    
+    def test_build_admin_list(self):
+        """Test building ADMIN_LIST message"""
+        msg = Protocol.build_admin_list()
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.ADMIN_LIST)
+        self.assertEqual(payload_size, 0)
+    
+    def test_build_admin_info(self):
+        """Test building ADMIN_INFO response"""
+        clients = [
+            {'pseudo': 'User1', 'room': 'general', 'connected_at': '2024-01-15T10:30:00'},
+            {'pseudo': 'User2', 'room': None, 'connected_at': '2024-01-15T11:00:00'},
+            {'pseudo': 'Admin', 'room': 'tech', 'connected_at': '2024-01-15T09:00:00'}
+        ]
+        
+        msg = Protocol.build_admin_info(clients)
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.ADMIN_INFO)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        parsed_clients = Protocol.parse_admin_info(payload)
+        
+        self.assertEqual(len(parsed_clients), 3)
+        self.assertEqual(parsed_clients[0]['pseudo'], 'User1')
+        self.assertEqual(parsed_clients[0]['room'], 'general')
+        self.assertEqual(parsed_clients[1]['pseudo'], 'User2')
+        self.assertIsNone(parsed_clients[1]['room'])
+    
+    def test_admin_info_empty_list(self):
+        """Test ADMIN_INFO with no clients"""
+        msg = Protocol.build_admin_info([])
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        parsed_clients = Protocol.parse_admin_info(payload)
+        
+        self.assertEqual(len(parsed_clients), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

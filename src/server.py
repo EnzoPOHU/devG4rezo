@@ -6,6 +6,7 @@ Handles multi-client connections and room management
 import socket
 import threading
 import logging
+from datetime import datetime
 from typing import Dict, Optional, Set, Tuple
 from dataclasses import dataclass, field
 from protocol import Protocol, MessageType, ErrorCode, BroadcastType
@@ -26,6 +27,11 @@ class ClientInfo:
     pseudo: Optional[str] = None
     room: Optional[str] = None
     is_admin: bool = False
+    connected_at: datetime = None
+    
+    def __post_init__(self):
+        if self.connected_at is None:
+            self.connected_at = datetime.now()
 
 
 @dataclass
@@ -38,9 +44,13 @@ class Room:
 class ChatServer:
     """Multi-client chat server for G4Rezo application"""
     
-    def __init__(self, host: str = '0.0.0.0', port: int = 5000):
+    # Default admin token - should be configured in production
+    ADMIN_TOKEN = "admin_secret_token_2024"
+    
+    def __init__(self, host: str = '0.0.0.0', port: int = 5000, admin_token: str = None):
         self.host = host
         self.port = port
+        self.admin_token = admin_token or self.ADMIN_TOKEN
         self.server_socket: Optional[socket.socket] = None
         self.running = False
         
@@ -186,6 +196,12 @@ class ChatServer:
                 
                 elif msg_type == MessageType.MSG_PRIVATE:
                     self._handle_msg_private(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.ADMIN_AUTH:
+                    self._handle_admin_auth(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.ADMIN_LIST:
+                    self._handle_admin_list(client_socket, client_info)
                     
                 else:
                     logger.warning(f"Unhandled message type {msg_type} from {client_info.pseudo}")
@@ -334,6 +350,42 @@ class ChatServer:
             self._send_message(target_client.socket, recv_msg)
         
         logger.debug(f"Private message from {client_info.pseudo} to {target_pseudo}")
+
+    def _handle_admin_auth(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle ADMIN_AUTH message - authenticate as admin"""
+        token = Protocol.parse_admin_auth(payload)
+        
+        if token == self.admin_token:
+            client_info.is_admin = True
+            ack_msg = Protocol.build_ack_connect(0, "Admin authentication successful")
+            self._send_message(client_socket, ack_msg)
+            logger.info(f"Admin authenticated from {client_info.address}")
+        else:
+            error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "Invalid admin token")
+            self._send_message(client_socket, error_msg)
+            logger.warning(f"Failed admin auth attempt from {client_info.address}")
+    
+    def _handle_admin_list(self, client_socket: socket.socket, client_info: ClientInfo):
+        """Handle ADMIN_LIST message - send list of all connected clients"""
+        if not client_info.is_admin:
+            error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "Admin privileges required")
+            self._send_message(client_socket, error_msg)
+            return
+        
+        # Build client list
+        clients = []
+        with self.clients_lock:
+            for pseudo, info in self.clients.items():
+                clients.append({
+                    'pseudo': pseudo,
+                    'room': info.room,
+                    'connected_at': info.connected_at.isoformat() if info.connected_at else ''
+                })
+        
+        # Send admin info
+        info_msg = Protocol.build_admin_info(clients)
+        self._send_message(client_socket, info_msg)
+        logger.debug(f"Admin list sent: {len(clients)} clients")
 
     def _receive_message(self, client_socket: socket.socket) -> Optional[Tuple[MessageType, bytes]]:
         """Receive and decode a message from client"""

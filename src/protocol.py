@@ -410,3 +410,71 @@ class Protocol:
         pseudo, offset = Protocol.decode_string(payload, 0)
         room_name, _ = Protocol.decode_string(payload, offset)
         return pseudo, room_name
+
+    # ==================== Admin Message Builders ====================
+    
+    @staticmethod
+    def build_admin_auth(token: str) -> bytes:
+        """Build ADMIN_AUTH message"""
+        payload = Protocol.encode_string_16(token)
+        return Protocol.encode_message(MessageType.ADMIN_AUTH, payload)
+    
+    @staticmethod
+    def parse_admin_auth(payload: bytes) -> str:
+        """Parse ADMIN_AUTH payload, returns token"""
+        token, _ = Protocol.decode_string_16(payload, 0)
+        return token
+    
+    @staticmethod
+    def build_admin_list() -> bytes:
+        """Build ADMIN_LIST request message"""
+        return Protocol.encode_message(MessageType.ADMIN_LIST)
+    
+    @staticmethod
+    def build_admin_info(clients: list) -> bytes:
+        """
+        Build ADMIN_INFO response with client list
+        
+        Args:
+            clients: List of dicts with 'pseudo', 'room', 'connected_at' keys
+        """
+        # Count (2 bytes)
+        payload = struct.pack('>H', len(clients))
+        
+        for client in clients:
+            pseudo = client.get('pseudo', '')
+            room = client.get('room', '') or ''
+            connected_at = client.get('connected_at', '')
+            
+            payload += Protocol.encode_string(pseudo)
+            payload += Protocol.encode_string(room)
+            payload += Protocol.encode_string(connected_at)
+        
+        return Protocol.encode_message(MessageType.ADMIN_INFO, payload)
+    
+    @staticmethod
+    def parse_admin_info(payload: bytes) -> list:
+        """Parse ADMIN_INFO payload, returns list of client dicts"""
+        clients = []
+        
+        if len(payload) < 2:
+            return clients
+        
+        count = struct.unpack('>H', payload[0:2])[0]
+        offset = 2
+        
+        for _ in range(count):
+            if offset >= len(payload):
+                break
+            
+            pseudo, offset = Protocol.decode_string(payload, offset)
+            room, offset = Protocol.decode_string(payload, offset)
+            connected_at, offset = Protocol.decode_string(payload, offset)
+            
+            clients.append({
+                'pseudo': pseudo,
+                'room': room if room else None,
+                'connected_at': connected_at
+            })
+        
+        return clients
