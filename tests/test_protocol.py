@@ -141,6 +141,101 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(Protocol.HEADER_SIZE, 6)
 
 
+class TestMessageSize(unittest.TestCase):
+    """Test message size handling (Story #07)"""
+    
+    def test_message_size_field_is_32_bits(self):
+        """Test that size field is exactly 4 bytes (32 bits)"""
+        msg = Protocol.build_connect("TestUser")
+        # First 4 bytes should be the size
+        size_bytes = msg[:4]
+        self.assertEqual(len(size_bytes), 4)
+        
+        # Verify it's a valid big-endian 32-bit integer
+        size = struct.unpack('>I', size_bytes)[0]
+        self.assertIsInstance(size, int)
+        self.assertGreater(size, 0)
+    
+    def test_size_field_matches_content(self):
+        """Test that size field correctly indicates payload + type size"""
+        test_message = "Hello, this is a test message!"
+        msg = Protocol.build_msg_room(test_message)
+        
+        # Extract size from header
+        size = struct.unpack('>I', msg[:4])[0]
+        
+        # Size should be type (2 bytes) + payload
+        expected_size = len(msg) - 4  # Total - size field
+        self.assertEqual(size, expected_size)
+    
+    def test_size_field_for_empty_payload(self):
+        """Test size field for messages with no payload"""
+        msg = Protocol.encode_message(MessageType.DISCONNECT)
+        
+        size = struct.unpack('>I', msg[:4])[0]
+        # Should just be the type size (2 bytes)
+        self.assertEqual(size, 2)
+    
+    def test_size_field_for_large_payload(self):
+        """Test size field for large payloads"""
+        # Create a large but valid payload
+        large_text = "x" * 10000
+        msg = Protocol.build_msg_room(large_text)
+        
+        size = struct.unpack('>I', msg[:4])[0]
+        
+        # Size should match actual content
+        actual_content_size = len(msg) - 4
+        self.assertEqual(size, actual_content_size)
+    
+    def test_decode_correctly_uses_size(self):
+        """Test that decoder correctly uses size field to read payload"""
+        original_message = "Test message with special chars: àéïõü"
+        msg = Protocol.build_msg_room(original_message)
+        
+        # Decode header
+        payload_size, msg_type = Protocol.decode_header(msg)
+        
+        # Extract payload using size
+        payload = msg[Protocol.HEADER_SIZE:Protocol.HEADER_SIZE + payload_size]
+        
+        # Parse and verify
+        decoded_message = Protocol.parse_msg_room(payload)
+        self.assertEqual(decoded_message, original_message)
+    
+    def test_size_big_endian(self):
+        """Test that size is stored in big-endian (network byte order)"""
+        # Create message with known size
+        pseudo = "ABC"  # 3 chars
+        msg = Protocol.build_connect(pseudo)
+        
+        # Size = 2 (type) + 1 (length byte) + 3 (pseudo) = 6
+        expected_size = 6
+        
+        # Check raw bytes (big-endian: most significant byte first)
+        size_bytes = msg[:4]
+        self.assertEqual(size_bytes, b'\x00\x00\x00\x06')
+    
+    def test_multiple_message_parsing(self):
+        """Test parsing multiple concatenated messages using size"""
+        msg1 = Protocol.build_connect("User1")
+        msg2 = Protocol.build_connect("User2")
+        combined = msg1 + msg2
+        
+        # Parse first message
+        payload_size1, type1 = Protocol.decode_header(combined[:6])
+        
+        # First message total length = 4 (size field) + 2 (type) + payload_size
+        msg1_length = 4 + 2 + payload_size1
+        
+        # Parse second message starting after first
+        payload_size2, type2 = Protocol.decode_header(combined[msg1_length:msg1_length+6])
+        
+        # Both should be CONNECT messages
+        self.assertEqual(type1, MessageType.CONNECT)
+        self.assertEqual(type2, MessageType.CONNECT)
+
+
 class TestMessageType(unittest.TestCase):
     """Test MessageType enum"""
     
