@@ -292,3 +292,22 @@ class Protocol:
             room, offset = Protocol.decode_string(payload, offset)
             rooms.append(room)
         return rooms
+    
+    @staticmethod
+    def build_user_list(users: list) -> bytes:
+        """Build USER_LIST message"""
+        payload = struct.pack('>H', len(users))
+        for user in users:
+            payload += Protocol.encode_string(user)
+        return Protocol.encode_message(MessageType.USER_LIST, payload)
+    
+    @staticmethod
+    def parse_user_list(payload: bytes) -> list:
+        """Parse USER_LIST payload, returns list of usernames"""
+        count = struct.unpack('>H', payload[:2])[0]
+        users = []
+        offset = 2
+        for _ in range(count):
+            user, offset = Protocol.decode_string(payload, offset)
+            users.append(user)
+        return users
