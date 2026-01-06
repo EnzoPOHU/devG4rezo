@@ -236,6 +236,46 @@ class TestMessageSize(unittest.TestCase):
         self.assertEqual(type2, MessageType.CONNECT)
 
 
+class TestUserNotifications(unittest.TestCase):
+    """Test user join/leave notification messages (Story #08)"""
+    
+    def test_build_user_joined(self):
+        """Test building USER_JOINED message"""
+        msg = Protocol.build_user_joined("TestUser", "general")
+        
+        # Decode header
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.USER_JOINED)
+        
+        # Parse payload
+        payload = msg[Protocol.HEADER_SIZE:]
+        user, room = Protocol.parse_user_joined(payload)
+        self.assertEqual(user, "TestUser")
+        self.assertEqual(room, "general")
+    
+    def test_build_user_left(self):
+        """Test building USER_LEFT message"""
+        msg = Protocol.build_user_left("TestUser", "general")
+        
+        # Decode header
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.USER_LEFT)
+        
+        # Parse payload
+        payload = msg[Protocol.HEADER_SIZE:]
+        user, room = Protocol.parse_user_left(payload)
+        self.assertEqual(user, "TestUser")
+        self.assertEqual(room, "general")
+    
+    def test_user_notification_with_special_chars(self):
+        """Test notifications with special characters"""
+        msg = Protocol.build_user_joined("Usér_123", "salon-général")
+        payload = msg[Protocol.HEADER_SIZE:]
+        user, room = Protocol.parse_user_joined(payload)
+        self.assertEqual(user, "Usér_123")
+        self.assertEqual(room, "salon-général")
+
+
 class TestMessageType(unittest.TestCase):
     """Test MessageType enum"""
     

@@ -382,3 +382,31 @@ class Protocol:
         sender, offset = Protocol.decode_string(payload, 0)
         message, _ = Protocol.decode_string_16(payload, offset)
         return sender, message
+
+    # ==================== Notification Message Builders ====================
+    
+    @staticmethod
+    def build_user_joined(pseudo: str, room_name: str) -> bytes:
+        """Build USER_JOINED notification message"""
+        payload = Protocol.encode_string(pseudo) + Protocol.encode_string(room_name)
+        return Protocol.encode_message(MessageType.USER_JOINED, payload)
+    
+    @staticmethod
+    def build_user_left(pseudo: str, room_name: str) -> bytes:
+        """Build USER_LEFT notification message"""
+        payload = Protocol.encode_string(pseudo) + Protocol.encode_string(room_name)
+        return Protocol.encode_message(MessageType.USER_LEFT, payload)
+    
+    @staticmethod
+    def parse_user_joined(payload: bytes) -> Tuple[str, str]:
+        """Parse USER_JOINED payload, returns (pseudo, room_name)"""
+        pseudo, offset = Protocol.decode_string(payload, 0)
+        room_name, _ = Protocol.decode_string(payload, offset)
+        return pseudo, room_name
+    
+    @staticmethod
+    def parse_user_left(payload: bytes) -> Tuple[str, str]:
+        """Parse USER_LEFT payload, returns (pseudo, room_name)"""
+        pseudo, offset = Protocol.decode_string(payload, 0)
+        room_name, _ = Protocol.decode_string(payload, offset)
+        return pseudo, room_name

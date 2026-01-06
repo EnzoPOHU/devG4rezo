@@ -202,6 +202,9 @@ class ChatServer:
             self._send_message(client_socket, error_msg)
             return
         
+        # Get list of existing room members before joining
+        existing_members = set()
+        
         with self.rooms_lock:
             # Create room if doesn't exist
             if room_name not in self.rooms:
@@ -213,16 +216,43 @@ class ChatServer:
                 old_room = self.rooms.get(client_info.room)
                 if old_room and client_info.pseudo in old_room.clients:
                     old_room.clients.discard(client_info.pseudo)
+                    # Notify old room members that user left
+                    self._notify_room_members(client_info.room, client_info.pseudo, left=True)
+            
+            # Get existing members before adding the new client
+            room = self.rooms[room_name]
+            existing_members = set(room.clients)
             
             # Join new room
-            room = self.rooms[room_name]
             room.clients.add(client_info.pseudo)
             client_info.room = room_name
         
         # Send ACK
         ack_msg = Protocol.build_ack_join(0, f"Joined room '{room_name}'")
         self._send_message(client_socket, ack_msg)
+        
+        # Notify existing room members about the new user
+        self._notify_room_members(room_name, client_info.pseudo, left=False, exclude_self=True)
+        
         logger.info(f"Client '{client_info.pseudo}' joined room '{room_name}'")
+    
+    def _notify_room_members(self, room_name: str, pseudo: str, left: bool = False, exclude_self: bool = False):
+        """Notify room members about a user joining or leaving"""
+        if left:
+            notification = Protocol.build_user_left(pseudo, room_name)
+        else:
+            notification = Protocol.build_user_joined(pseudo, room_name)
+        
+        with self.rooms_lock:
+            room = self.rooms.get(room_name)
+            if room:
+                for member in room.clients:
+                    if exclude_self and member == pseudo:
+                        continue
+                    with self.clients_lock:
+                        if member in self.clients:
+                            target_client = self.clients[member]
+                            self._send_message(target_client.socket, notification)
     
     def _handle_leave_room(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
         """Handle LEAVE_ROOM message"""
@@ -235,6 +265,9 @@ class ChatServer:
                 
                 if client_info.room == room_name:
                     client_info.room = None
+        
+        # Notify other room members that user left
+        self._notify_room_members(room_name, client_info.pseudo, left=True)
         
         ack_msg = Protocol.build_ack_leave(0)
         self._send_message(client_socket, ack_msg)
@@ -349,17 +382,23 @@ class ChatServer:
     def _disconnect_client(self, client_socket: socket.socket):
         """Disconnect and cleanup client"""
         pseudo = None
+        room_name = None
         
         with self.clients_lock:
             if client_socket in self.client_sockets:
                 pseudo = self.client_sockets.pop(client_socket)
                 if pseudo in self.clients:
                     client_info = self.clients.pop(pseudo)
+                    room_name = client_info.room
                     
                     # Remove from room
                     with self.rooms_lock:
-                        if client_info.room and client_info.room in self.rooms:
-                            self.rooms[client_info.room].clients.discard(pseudo)
+                        if room_name and room_name in self.rooms:
+                            self.rooms[room_name].clients.discard(pseudo)
+        
+        # Notify room members that user left (after releasing locks)
+        if pseudo and room_name:
+            self._notify_room_members(room_name, pseudo, left=True)
         
         try:
             client_socket.close()
