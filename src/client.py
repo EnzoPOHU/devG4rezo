@@ -350,6 +350,72 @@ class ChatClient:
             print(f"Erreur lors de l'envoi du message privé: {e}")
             return False
     
+    def request_p2p(self, target_pseudo: str) -> bool:
+        """
+        Request a P2P connection with another user
+        
+        Args:
+            target_pseudo: The pseudo of the user to connect with
+            
+        Returns:
+            True if request sent successfully, False otherwise
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return False
+        
+        try:
+            request_msg = Protocol.build_p2p_request(target_pseudo)
+            self._send(request_msg)
+            print(f"Demande de connexion P2P envoyée à {target_pseudo}")
+            return True
+        except Exception as e:
+            print(f"Erreur lors de la demande P2P: {e}")
+            return False
+    
+    def accept_p2p(self, requester_pseudo: str) -> bool:
+        """
+        Accept a P2P connection request
+        
+        Args:
+            requester_pseudo: The pseudo of the user who requested P2P
+            
+        Returns:
+            True if acceptance sent successfully, False otherwise
+        """
+        if not self.connected:
+            return False
+        
+        try:
+            accept_msg = Protocol.build_p2p_accept(requester_pseudo)
+            self._send(accept_msg)
+            return True
+        except Exception as e:
+            print(f"Erreur lors de l'acceptation P2P: {e}")
+            return False
+    
+    def refuse_p2p(self, requester_pseudo: str, reason: str = '') -> bool:
+        """
+        Refuse a P2P connection request
+        
+        Args:
+            requester_pseudo: The pseudo of the user who requested P2P
+            reason: Optional reason for refusal
+            
+        Returns:
+            True if refusal sent successfully, False otherwise
+        """
+        if not self.connected:
+            return False
+        
+        try:
+            refuse_msg = Protocol.build_p2p_refuse(requester_pseudo, reason)
+            self._send(refuse_msg)
+            return True
+        except Exception as e:
+            print(f"Erreur lors du refus P2P: {e}")
+            return False
+    
     def start_receiving(self, on_message: callable = None, on_private: callable = None):
         """
         Start background thread to receive messages
@@ -427,6 +493,29 @@ class ChatClient:
                         self._message_handlers['broadcast'](sender, message)
                     else:
                         print(f"\n[📢 {sender}]: {message}")
+                
+                elif msg_type == MessageType.P2P_REQUEST:
+                    requester = Protocol.parse_p2p_request(payload)
+                    if self._message_handlers.get('p2p_request'):
+                        self._message_handlers['p2p_request'](requester)
+                    else:
+                        print(f"\n*** {requester} souhaite établir une connexion P2P ***")
+                        print("  Utilisez accept_p2p() ou refuse_p2p() pour répondre")
+                
+                elif msg_type == MessageType.P2P_INFO:
+                    pseudo, ip, port = Protocol.parse_p2p_info(payload)
+                    if self._message_handlers.get('p2p_info'):
+                        self._message_handlers['p2p_info'](pseudo, ip, port)
+                    else:
+                        print(f"\n*** Connexion P2P avec {pseudo} établie ***")
+                        print(f"    Adresse: {ip}:{port}")
+                
+                elif msg_type == MessageType.P2P_REFUSE:
+                    refuser, reason = Protocol.parse_p2p_refuse(payload)
+                    if self._message_handlers.get('p2p_refuse'):
+                        self._message_handlers['p2p_refuse'](refuser, reason)
+                    else:
+                        print(f"\n*** {refuser} a refusé la connexion P2P: {reason} ***")
                 
                 elif msg_type == MessageType.ERROR:
                     error_code, message = Protocol.parse_error(payload)

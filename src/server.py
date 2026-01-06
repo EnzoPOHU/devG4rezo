@@ -63,6 +63,11 @@ class ChatServer:
         self.rooms: Dict[str, Room] = {}  # room_name -> Room
         self.rooms_lock = threading.Lock()
         
+        # P2P request management
+        # Maps target_pseudo -> list of requester_pseudos
+        self.p2p_requests: Dict[str, Set[str]] = {}
+        self.p2p_lock = threading.Lock()
+        
         # Default rooms
         self._create_default_rooms()
     
@@ -208,6 +213,15 @@ class ChatServer:
                 
                 elif msg_type == MessageType.ADMIN_BROADCAST:
                     self._handle_admin_broadcast(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.P2P_REQUEST:
+                    self._handle_p2p_request(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.P2P_ACCEPT:
+                    self._handle_p2p_accept(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.P2P_REFUSE:
+                    self._handle_p2p_refuse(client_socket, client_info, payload)
                     
                 else:
                     logger.warning(f"Unhandled message type {msg_type} from {client_info.pseudo}")
@@ -487,6 +501,93 @@ class ChatServer:
         # Send success ACK to admin
         ack_msg = Protocol.build_ack_connect(0, f"Broadcast sent to {sent_count} user(s)")
         self._send_message(client_socket, ack_msg)
+
+    def _handle_p2p_request(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle P2P_REQUEST message - request P2P connection with another user"""
+        target_pseudo = Protocol.parse_p2p_request(payload)
+        
+        with self.clients_lock:
+            if target_pseudo not in self.clients:
+                error_msg = Protocol.build_error(ErrorCode.USER_NOT_FOUND, f"User '{target_pseudo}' not found")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            target_client = self.clients[target_pseudo]
+        
+        # Store the P2P request
+        with self.p2p_lock:
+            if target_pseudo not in self.p2p_requests:
+                self.p2p_requests[target_pseudo] = set()
+            self.p2p_requests[target_pseudo].add(client_info.pseudo)
+        
+        # Forward the request to the target user
+        request_msg = Protocol.build_p2p_request(client_info.pseudo)
+        self._send_message(target_client.socket, request_msg)
+        
+        logger.info(f"P2P request from '{client_info.pseudo}' to '{target_pseudo}'")
+    
+    def _handle_p2p_accept(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle P2P_ACCEPT message - accept a P2P connection request"""
+        requester_pseudo = Protocol.parse_p2p_accept(payload)
+        
+        # Verify there's a pending request
+        with self.p2p_lock:
+            if client_info.pseudo not in self.p2p_requests:
+                error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "No pending P2P request")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            if requester_pseudo not in self.p2p_requests[client_info.pseudo]:
+                error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, f"No P2P request from '{requester_pseudo}'")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            # Remove the request
+            self.p2p_requests[client_info.pseudo].discard(requester_pseudo)
+        
+        with self.clients_lock:
+            if requester_pseudo not in self.clients:
+                error_msg = Protocol.build_error(ErrorCode.USER_NOT_FOUND, f"User '{requester_pseudo}' not found")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            requester_client = self.clients[requester_pseudo]
+            
+            # Get connection info for both clients
+            requester_ip = requester_client.address[0]
+            accepter_ip = client_info.address[0]
+            
+            # Use a port derived from the socket for P2P (in real implementation, clients would open a port)
+            # Here we just provide the client's connected address info
+            
+            # Send P2P_INFO to requester with accepter's info
+            info_to_requester = Protocol.build_p2p_info(client_info.pseudo, accepter_ip, client_info.address[1])
+            self._send_message(requester_client.socket, info_to_requester)
+            
+            # Send P2P_INFO to accepter with requester's info
+            info_to_accepter = Protocol.build_p2p_info(requester_pseudo, requester_ip, requester_client.address[1])
+            self._send_message(client_socket, info_to_accepter)
+        
+        logger.info(f"P2P connection established between '{requester_pseudo}' and '{client_info.pseudo}'")
+    
+    def _handle_p2p_refuse(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle P2P_REFUSE message - refuse a P2P connection request"""
+        requester_pseudo, reason = Protocol.parse_p2p_refuse(payload)
+        
+        # Remove the pending request
+        with self.p2p_lock:
+            if client_info.pseudo in self.p2p_requests:
+                self.p2p_requests[client_info.pseudo].discard(requester_pseudo)
+        
+        with self.clients_lock:
+            if requester_pseudo in self.clients:
+                requester_client = self.clients[requester_pseudo]
+                
+                # Send refusal to requester
+                refuse_msg = Protocol.build_p2p_refuse(client_info.pseudo, reason or "P2P request refused")
+                self._send_message(requester_client.socket, refuse_msg)
+        
+        logger.info(f"P2P request from '{requester_pseudo}' refused by '{client_info.pseudo}'")
 
     def _receive_message(self, client_socket: socket.socket) -> Optional[Tuple[MessageType, bytes]]:
         """Receive and decode a message from client"""
