@@ -395,5 +395,54 @@ class TestKickMessages(unittest.TestCase):
         self.assertEqual(reason, "You have been kicked for bad behavior")
 
 
+class TestBroadcastMessages(unittest.TestCase):
+    """Test broadcast message encoding/decoding (Story #11)"""
+    
+    def test_build_admin_broadcast_all(self):
+        """Test ADMIN_BROADCAST to all users"""
+        msg = Protocol.build_admin_broadcast(BroadcastType.ALL, "Server maintenance in 5 minutes", "")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.ADMIN_BROADCAST)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        btype, target, message = Protocol.parse_admin_broadcast(payload)
+        self.assertEqual(btype, BroadcastType.ALL)
+        self.assertEqual(target, "")
+        self.assertEqual(message, "Server maintenance in 5 minutes")
+    
+    def test_build_admin_broadcast_room(self):
+        """Test ADMIN_BROADCAST to specific room"""
+        msg = Protocol.build_admin_broadcast(BroadcastType.ROOM, "Room message", "general")
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        btype, target, message = Protocol.parse_admin_broadcast(payload)
+        self.assertEqual(btype, BroadcastType.ROOM)
+        self.assertEqual(target, "general")
+        self.assertEqual(message, "Room message")
+    
+    def test_build_admin_broadcast_private(self):
+        """Test ADMIN_BROADCAST to specific user"""
+        msg = Protocol.build_admin_broadcast(BroadcastType.PRIVATE, "Private admin message", "User123")
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        btype, target, message = Protocol.parse_admin_broadcast(payload)
+        self.assertEqual(btype, BroadcastType.PRIVATE)
+        self.assertEqual(target, "User123")
+        self.assertEqual(message, "Private admin message")
+    
+    def test_build_broadcast(self):
+        """Test BROADCAST notification to clients"""
+        msg = Protocol.build_broadcast("Welcome to the server!", "SERVER")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.BROADCAST)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        sender, message = Protocol.parse_broadcast(payload)
+        self.assertEqual(sender, "SERVER")
+        self.assertEqual(message, "Welcome to the server!")
+
+
 if __name__ == '__main__':
     unittest.main()

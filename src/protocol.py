@@ -505,3 +505,41 @@ class Protocol:
         """Parse KICKED payload, returns reason"""
         reason, _ = Protocol.decode_string_16(payload, 0)
         return reason
+
+    # ==================== Broadcast Message Builders ====================
+    
+    @staticmethod
+    def build_admin_broadcast(broadcast_type: 'BroadcastType', message: str, target: str = '') -> bytes:
+        """
+        Build ADMIN_BROADCAST message
+        
+        Args:
+            broadcast_type: ALL, ROOM, or PRIVATE
+            message: The message to broadcast
+            target: Room name or pseudo (for ROOM/PRIVATE types)
+        """
+        payload = struct.pack('B', broadcast_type)
+        payload += Protocol.encode_string(target)
+        payload += Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.ADMIN_BROADCAST, payload)
+    
+    @staticmethod
+    def parse_admin_broadcast(payload: bytes) -> Tuple['BroadcastType', str, str]:
+        """Parse ADMIN_BROADCAST payload, returns (broadcast_type, target, message)"""
+        broadcast_type = BroadcastType(payload[0])
+        target, offset = Protocol.decode_string(payload, 1)
+        message, _ = Protocol.decode_string_16(payload, offset)
+        return broadcast_type, target, message
+    
+    @staticmethod
+    def build_broadcast(message: str, sender: str = 'SERVER') -> bytes:
+        """Build BROADCAST message sent to clients"""
+        payload = Protocol.encode_string(sender) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.BROADCAST, payload)
+    
+    @staticmethod
+    def parse_broadcast(payload: bytes) -> Tuple[str, str]:
+        """Parse BROADCAST payload, returns (sender, message)"""
+        sender, offset = Protocol.decode_string(payload, 0)
+        message, _ = Protocol.decode_string_16(payload, offset)
+        return sender, message

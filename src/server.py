@@ -205,6 +205,9 @@ class ChatServer:
                 
                 elif msg_type == MessageType.ADMIN_KICK:
                     self._handle_admin_kick(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.ADMIN_BROADCAST:
+                    self._handle_admin_broadcast(client_socket, client_info, payload)
                     
                 else:
                     logger.warning(f"Unhandled message type {msg_type} from {client_info.pseudo}")
@@ -423,6 +426,67 @@ class ChatServer:
         self._send_message(client_socket, ack_msg)
         
         logger.info(f"Admin kicked user '{target_pseudo}': {reason}")
+
+    def _handle_admin_broadcast(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle ADMIN_BROADCAST message - broadcast to all, room, or specific user"""
+        if not client_info.is_admin:
+            error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "Admin privileges required")
+            self._send_message(client_socket, error_msg)
+            return
+        
+        broadcast_type, target, message = Protocol.parse_admin_broadcast(payload)
+        broadcast_msg = Protocol.build_broadcast(message, "SERVER")
+        
+        sent_count = 0
+        
+        if broadcast_type == BroadcastType.ALL:
+            # Broadcast to all connected clients
+            with self.clients_lock:
+                for pseudo, info in self.clients.items():
+                    try:
+                        self._send_message(info.socket, broadcast_msg)
+                        sent_count += 1
+                    except:
+                        pass
+            logger.info(f"Admin broadcast to ALL: {message[:50]}...")
+            
+        elif broadcast_type == BroadcastType.ROOM:
+            # Broadcast to specific room
+            with self.rooms_lock:
+                room = self.rooms.get(target)
+                if not room:
+                    error_msg = Protocol.build_error(ErrorCode.ROOM_NOT_FOUND, f"Room '{target}' not found")
+                    self._send_message(client_socket, error_msg)
+                    return
+                
+                with self.clients_lock:
+                    for pseudo in room.clients:
+                        if pseudo in self.clients:
+                            try:
+                                self._send_message(self.clients[pseudo].socket, broadcast_msg)
+                                sent_count += 1
+                            except:
+                                pass
+            logger.info(f"Admin broadcast to room '{target}': {message[:50]}...")
+            
+        elif broadcast_type == BroadcastType.PRIVATE:
+            # Send to specific user
+            with self.clients_lock:
+                if target not in self.clients:
+                    error_msg = Protocol.build_error(ErrorCode.USER_NOT_FOUND, f"User '{target}' not found")
+                    self._send_message(client_socket, error_msg)
+                    return
+                
+                try:
+                    self._send_message(self.clients[target].socket, broadcast_msg)
+                    sent_count = 1
+                except:
+                    pass
+            logger.info(f"Admin broadcast to user '{target}': {message[:50]}...")
+        
+        # Send success ACK to admin
+        ack_msg = Protocol.build_ack_connect(0, f"Broadcast sent to {sent_count} user(s)")
+        self._send_message(client_socket, ack_msg)
 
     def _receive_message(self, client_socket: socket.socket) -> Optional[Tuple[MessageType, bytes]]:
         """Receive and decode a message from client"""
