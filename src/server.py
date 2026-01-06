@@ -180,6 +180,12 @@ class ChatServer:
                     
                 elif msg_type == MessageType.LIST_USERS:
                     self._handle_list_users(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.MSG_ROOM:
+                    self._handle_msg_room(client_socket, client_info, payload)
+                
+                elif msg_type == MessageType.MSG_PRIVATE:
+                    self._handle_msg_private(client_socket, client_info, payload)
                     
                 else:
                     logger.warning(f"Unhandled message type {msg_type} from {client_info.pseudo}")
@@ -256,6 +262,46 @@ class ChatServer:
         list_msg = Protocol.build_user_list(users)
         self._send_message(client_socket, list_msg)
     
+    def _handle_msg_room(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle MSG_ROOM message - broadcast to room"""
+        message = Protocol.parse_msg_room(payload)
+        
+        if not client_info.room:
+            error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "You must join a room first")
+            self._send_message(client_socket, error_msg)
+            return
+        
+        # Broadcast to all clients in the room (except sender)
+        recv_msg = Protocol.build_recv_msg(client_info.pseudo, message)
+        
+        with self.rooms_lock:
+            room = self.rooms.get(client_info.room)
+            if room:
+                for pseudo in room.clients:
+                    if pseudo != client_info.pseudo:
+                        with self.clients_lock:
+                            if pseudo in self.clients:
+                                target_client = self.clients[pseudo]
+                                self._send_message(target_client.socket, recv_msg)
+        
+        logger.debug(f"Message from {client_info.pseudo} to room {client_info.room}: {message[:50]}...")
+    
+    def _handle_msg_private(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle MSG_PRIVATE message - send to specific user"""
+        target_pseudo, message = Protocol.parse_msg_private(payload)
+        
+        with self.clients_lock:
+            if target_pseudo not in self.clients:
+                error_msg = Protocol.build_error(ErrorCode.USER_NOT_FOUND, f"User '{target_pseudo}' not found")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            target_client = self.clients[target_pseudo]
+            recv_msg = Protocol.build_recv_private(client_info.pseudo, message)
+            self._send_message(target_client.socket, recv_msg)
+        
+        logger.debug(f"Private message from {client_info.pseudo} to {target_pseudo}")
+
     def _receive_message(self, client_socket: socket.socket) -> Optional[Tuple[MessageType, bytes]]:
         """Receive and decode a message from client"""
         try:

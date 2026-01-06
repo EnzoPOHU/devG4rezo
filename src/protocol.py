@@ -311,3 +311,56 @@ class Protocol:
             user, offset = Protocol.decode_string(payload, offset)
             users.append(user)
         return users
+
+    # ==================== Message Sending ====================
+    
+    @staticmethod
+    def build_msg_room(message: str) -> bytes:
+        """Build MSG_ROOM message to send to room"""
+        payload = Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.MSG_ROOM, payload)
+    
+    @staticmethod
+    def build_msg_private(target: str, message: str) -> bytes:
+        """Build MSG_PRIVATE message for private messaging"""
+        payload = Protocol.encode_string(target) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.MSG_PRIVATE, payload)
+    
+    @staticmethod
+    def build_recv_msg(sender: str, message: str) -> bytes:
+        """Build RECV_MSG to forward message to clients"""
+        payload = Protocol.encode_string(sender) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.RECV_MSG, payload)
+    
+    @staticmethod
+    def build_recv_private(sender: str, message: str) -> bytes:
+        """Build RECV_PRIVATE to forward private message"""
+        payload = Protocol.encode_string(sender) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.RECV_PRIVATE, payload)
+    
+    @staticmethod
+    def parse_msg_room(payload: bytes) -> str:
+        """Parse MSG_ROOM payload, returns message"""
+        message, _ = Protocol.decode_string_16(payload, 0)
+        return message
+    
+    @staticmethod
+    def parse_msg_private(payload: bytes) -> Tuple[str, str]:
+        """Parse MSG_PRIVATE payload, returns (target, message)"""
+        target, offset = Protocol.decode_string(payload, 0)
+        message, _ = Protocol.decode_string_16(payload, offset)
+        return target, message
+    
+    @staticmethod
+    def parse_recv_msg(payload: bytes) -> Tuple[str, str]:
+        """Parse RECV_MSG payload, returns (sender, message)"""
+        sender, offset = Protocol.decode_string(payload, 0)
+        message, _ = Protocol.decode_string_16(payload, offset)
+        return sender, message
+    
+    @staticmethod
+    def parse_recv_private(payload: bytes) -> Tuple[str, str]:
+        """Parse RECV_PRIVATE payload, returns (sender, message)"""
+        sender, offset = Protocol.decode_string(payload, 0)
+        message, _ = Protocol.decode_string_16(payload, offset)
+        return sender, message

@@ -289,6 +289,130 @@ class ChatClient:
             print(f"Erreur lors de la récupération des rooms: {e}")
             return None
 
+    def send_message(self, message: str) -> bool:
+        """
+        Send a message to current room
+        
+        Args:
+            message: The message to send
+            
+        Returns:
+            True if sent successfully, False otherwise
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return False
+        
+        if not self.current_room:
+            print("Erreur: Vous devez rejoindre une room d'abord")
+            return False
+        
+        if not message:
+            print("Erreur: Message vide")
+            return False
+        
+        try:
+            msg = Protocol.build_msg_room(message)
+            self.socket.sendall(msg)
+            return True
+        except Exception as e:
+            print(f"Erreur lors de l'envoi du message: {e}")
+            return False
+    
+    def send_private_message(self, target: str, message: str) -> bool:
+        """
+        Send a private message to specific user
+        
+        Args:
+            target: Username of the recipient
+            message: The message to send
+            
+        Returns:
+            True if sent successfully, False otherwise
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return False
+        
+        if not message:
+            print("Erreur: Message vide")
+            return False
+        
+        if not target:
+            print("Erreur: Destinataire non spécifié")
+            return False
+        
+        try:
+            msg = Protocol.build_msg_private(target, message)
+            self.socket.sendall(msg)
+            return True
+        except Exception as e:
+            print(f"Erreur lors de l'envoi du message privé: {e}")
+            return False
+    
+    def start_receiving(self, on_message: callable = None, on_private: callable = None):
+        """
+        Start background thread to receive messages
+        
+        Args:
+            on_message: Callback for room messages (sender, message)
+            on_private: Callback for private messages (sender, message)
+        """
+        if self._receive_thread and self._receive_thread.is_alive():
+            return
+        
+        self.running = True
+        self._message_handlers['room'] = on_message
+        self._message_handlers['private'] = on_private
+        
+        self._receive_thread = threading.Thread(target=self._receive_loop, daemon=True)
+        self._receive_thread.start()
+    
+    def stop_receiving(self):
+        """Stop the receiving thread"""
+        self.running = False
+    
+    def _receive_loop(self):
+        """Background loop for receiving messages"""
+        while self.running and self.connected:
+            msg = self._receive_message()
+            if msg is None:
+                if self.running:
+                    print("\nConnexion perdue avec le serveur")
+                break
+            
+            msg_type, payload = msg
+            
+            try:
+                if msg_type == MessageType.RECV_MSG:
+                    sender, message = Protocol.parse_recv_msg(payload)
+                    if self._message_handlers.get('room'):
+                        self._message_handlers['room'](sender, message)
+                    else:
+                        print(f"\n[{sender}]: {message}")
+                
+                elif msg_type == MessageType.RECV_PRIVATE:
+                    sender, message = Protocol.parse_recv_private(payload)
+                    if self._message_handlers.get('private'):
+                        self._message_handlers['private'](sender, message)
+                    else:
+                        print(f"\n[MP de {sender}]: {message}")
+                
+                elif msg_type == MessageType.USER_JOINED:
+                    user, _ = Protocol.decode_string(payload, 0)
+                    print(f"\n*** {user} a rejoint la room ***")
+                
+                elif msg_type == MessageType.USER_LEFT:
+                    user, _ = Protocol.decode_string(payload, 0)
+                    print(f"\n*** {user} a quitté la room ***")
+                
+                elif msg_type == MessageType.ERROR:
+                    error_code, message = Protocol.parse_error(payload)
+                    print(f"\nErreur: {message}")
+                    
+            except Exception as e:
+                print(f"\nErreur lors du traitement du message: {e}")
+
 
 def get_room_from_user() -> str:
     """
