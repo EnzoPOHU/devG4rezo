@@ -89,6 +89,30 @@ class AdminClient:
             print(f"Error getting client list: {e}")
             return []
     
+    def kick_user(self, pseudo: str, reason: str = '') -> bool:
+        """Kick a user from the server"""
+        if not self.socket or not self.authenticated:
+            return False
+        
+        try:
+            kick_msg = Protocol.build_admin_kick(pseudo, reason)
+            self.socket.sendall(kick_msg)
+            
+            # Wait for response
+            response = self._receive_message()
+            if response:
+                msg_type, payload = response
+                if msg_type == MessageType.ACK_CONNECT:
+                    return True
+                elif msg_type == MessageType.ERROR:
+                    error_code, message = Protocol.parse_error(payload)
+                    print(f"Kick failed: {message}")
+                    return False
+            return False
+        except Exception as e:
+            print(f"Error kicking user: {e}")
+            return False
+    
     def _receive_message(self):
         """Receive and decode a message from server"""
         try:

@@ -202,6 +202,9 @@ class ChatServer:
                 
                 elif msg_type == MessageType.ADMIN_LIST:
                     self._handle_admin_list(client_socket, client_info)
+                
+                elif msg_type == MessageType.ADMIN_KICK:
+                    self._handle_admin_kick(client_socket, client_info, payload)
                     
                 else:
                     logger.warning(f"Unhandled message type {msg_type} from {client_info.pseudo}")
@@ -386,6 +389,40 @@ class ChatServer:
         info_msg = Protocol.build_admin_info(clients)
         self._send_message(client_socket, info_msg)
         logger.debug(f"Admin list sent: {len(clients)} clients")
+
+    def _handle_admin_kick(self, client_socket: socket.socket, client_info: ClientInfo, payload: bytes):
+        """Handle ADMIN_KICK message - kick a user from the server"""
+        if not client_info.is_admin:
+            error_msg = Protocol.build_error(ErrorCode.NOT_AUTHORIZED, "Admin privileges required")
+            self._send_message(client_socket, error_msg)
+            return
+        
+        target_pseudo, reason = Protocol.parse_admin_kick(payload)
+        
+        with self.clients_lock:
+            if target_pseudo not in self.clients:
+                error_msg = Protocol.build_error(ErrorCode.USER_NOT_FOUND, f"User '{target_pseudo}' not found")
+                self._send_message(client_socket, error_msg)
+                return
+            
+            target_client = self.clients[target_pseudo]
+            target_socket = target_client.socket
+            
+            # Send KICKED message to the target user
+            kick_msg = Protocol.build_kicked(reason or "You have been kicked by an admin")
+            try:
+                self._send_message(target_socket, kick_msg)
+            except:
+                pass
+        
+        # Disconnect the target user
+        self._disconnect_client(target_socket)
+        
+        # Send success ACK to admin
+        ack_msg = Protocol.build_ack_connect(0, f"User '{target_pseudo}' has been kicked")
+        self._send_message(client_socket, ack_msg)
+        
+        logger.info(f"Admin kicked user '{target_pseudo}': {reason}")
 
     def _receive_message(self, client_socket: socket.socket) -> Optional[Tuple[MessageType, bytes]]:
         """Receive and decode a message from client"""

@@ -359,5 +359,41 @@ class TestAdminMessages(unittest.TestCase):
         self.assertEqual(len(parsed_clients), 0)
 
 
+class TestKickMessages(unittest.TestCase):
+    """Test kick functionality messages (Story #10)"""
+    
+    def test_build_admin_kick(self):
+        """Test building ADMIN_KICK message"""
+        msg = Protocol.build_admin_kick("BadUser", "Spamming")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.ADMIN_KICK)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        pseudo, reason = Protocol.parse_admin_kick(payload)
+        self.assertEqual(pseudo, "BadUser")
+        self.assertEqual(reason, "Spamming")
+    
+    def test_build_admin_kick_empty_reason(self):
+        """Test ADMIN_KICK with empty reason"""
+        msg = Protocol.build_admin_kick("User123", "")
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        pseudo, reason = Protocol.parse_admin_kick(payload)
+        self.assertEqual(pseudo, "User123")
+        self.assertEqual(reason, "")
+    
+    def test_build_kicked(self):
+        """Test building KICKED notification"""
+        msg = Protocol.build_kicked("You have been kicked for bad behavior")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.KICKED)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        reason = Protocol.parse_kicked(payload)
+        self.assertEqual(reason, "You have been kicked for bad behavior")
+
+
 if __name__ == '__main__':
     unittest.main()
