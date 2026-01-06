@@ -399,12 +399,18 @@ class ChatClient:
                         print(f"\n[MP de {sender}]: {message}")
                 
                 elif msg_type == MessageType.USER_JOINED:
-                    user, _ = Protocol.decode_string(payload, 0)
-                    print(f"\n*** {user} a rejoint la room ***")
+                    user, room = Protocol.parse_user_joined(payload)
+                    if self._message_handlers.get('user_joined'):
+                        self._message_handlers['user_joined'](user, room)
+                    else:
+                        print(f"\n*** {user} a rejoint le salon {room} ***")
                 
                 elif msg_type == MessageType.USER_LEFT:
-                    user, _ = Protocol.decode_string(payload, 0)
-                    print(f"\n*** {user} a quitté la room ***")
+                    user, room = Protocol.parse_user_left(payload)
+                    if self._message_handlers.get('user_left'):
+                        self._message_handlers['user_left'](user, room)
+                    else:
+                        print(f"\n*** {user} a quitté le salon {room} ***")
                 
                 elif msg_type == MessageType.ERROR:
                     error_code, message = Protocol.parse_error(payload)
