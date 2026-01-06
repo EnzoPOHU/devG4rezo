@@ -543,3 +543,58 @@ class Protocol:
         sender, offset = Protocol.decode_string(payload, 0)
         message, _ = Protocol.decode_string_16(payload, offset)
         return sender, message
+
+    # ==================== P2P Message Builders ====================
+    
+    @staticmethod
+    def build_p2p_request(target_pseudo: str) -> bytes:
+        """Build P2P_REQUEST message to request P2P connection with another user"""
+        payload = Protocol.encode_string(target_pseudo)
+        return Protocol.encode_message(MessageType.P2P_REQUEST, payload)
+    
+    @staticmethod
+    def parse_p2p_request(payload: bytes) -> str:
+        """Parse P2P_REQUEST payload, returns target_pseudo"""
+        target, _ = Protocol.decode_string(payload, 0)
+        return target
+    
+    @staticmethod
+    def build_p2p_accept(requester_pseudo: str) -> bytes:
+        """Build P2P_ACCEPT message to accept a P2P request"""
+        payload = Protocol.encode_string(requester_pseudo)
+        return Protocol.encode_message(MessageType.P2P_ACCEPT, payload)
+    
+    @staticmethod
+    def parse_p2p_accept(payload: bytes) -> str:
+        """Parse P2P_ACCEPT payload, returns requester_pseudo"""
+        requester, _ = Protocol.decode_string(payload, 0)
+        return requester
+    
+    @staticmethod
+    def build_p2p_refuse(requester_pseudo: str, reason: str = '') -> bytes:
+        """Build P2P_REFUSE message to refuse a P2P request"""
+        payload = Protocol.encode_string(requester_pseudo) + Protocol.encode_string_16(reason)
+        return Protocol.encode_message(MessageType.P2P_REFUSE, payload)
+    
+    @staticmethod
+    def parse_p2p_refuse(payload: bytes) -> Tuple[str, str]:
+        """Parse P2P_REFUSE payload, returns (requester_pseudo, reason)"""
+        requester, offset = Protocol.decode_string(payload, 0)
+        reason, _ = Protocol.decode_string_16(payload, offset)
+        return requester, reason
+    
+    @staticmethod
+    def build_p2p_info(pseudo: str, ip_address: str, port: int) -> bytes:
+        """Build P2P_INFO message with connection details"""
+        payload = Protocol.encode_string(pseudo)
+        payload += Protocol.encode_string(ip_address)
+        payload += struct.pack('>H', port)
+        return Protocol.encode_message(MessageType.P2P_INFO, payload)
+    
+    @staticmethod
+    def parse_p2p_info(payload: bytes) -> Tuple[str, str, int]:
+        """Parse P2P_INFO payload, returns (pseudo, ip_address, port)"""
+        pseudo, offset = Protocol.decode_string(payload, 0)
+        ip_address, offset = Protocol.decode_string(payload, offset)
+        port = struct.unpack('>H', payload[offset:offset+2])[0]
+        return pseudo, ip_address, port

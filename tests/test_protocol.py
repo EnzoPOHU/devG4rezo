@@ -444,5 +444,65 @@ class TestBroadcastMessages(unittest.TestCase):
         self.assertEqual(message, "Welcome to the server!")
 
 
+class TestP2PMessages(unittest.TestCase):
+    """Test P2P message encoding/decoding (Story #12)"""
+    
+    def test_build_p2p_request(self):
+        """Test building P2P_REQUEST message"""
+        msg = Protocol.build_p2p_request("TargetUser")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.P2P_REQUEST)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        target = Protocol.parse_p2p_request(payload)
+        self.assertEqual(target, "TargetUser")
+    
+    def test_build_p2p_accept(self):
+        """Test building P2P_ACCEPT message"""
+        msg = Protocol.build_p2p_accept("Requester123")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.P2P_ACCEPT)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        requester = Protocol.parse_p2p_accept(payload)
+        self.assertEqual(requester, "Requester123")
+    
+    def test_build_p2p_refuse(self):
+        """Test building P2P_REFUSE message"""
+        msg = Protocol.build_p2p_refuse("Requester", "Not interested")
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.P2P_REFUSE)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        requester, reason = Protocol.parse_p2p_refuse(payload)
+        self.assertEqual(requester, "Requester")
+        self.assertEqual(reason, "Not interested")
+    
+    def test_build_p2p_info(self):
+        """Test building P2P_INFO message"""
+        msg = Protocol.build_p2p_info("PeerUser", "192.168.1.100", 12345)
+        
+        payload_size, msg_type = Protocol.decode_header(msg)
+        self.assertEqual(msg_type, MessageType.P2P_INFO)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        pseudo, ip, port = Protocol.parse_p2p_info(payload)
+        self.assertEqual(pseudo, "PeerUser")
+        self.assertEqual(ip, "192.168.1.100")
+        self.assertEqual(port, 12345)
+    
+    def test_p2p_info_with_ipv6(self):
+        """Test P2P_INFO with IPv6 address"""
+        msg = Protocol.build_p2p_info("User", "::1", 8080)
+        
+        payload = msg[Protocol.HEADER_SIZE:]
+        pseudo, ip, port = Protocol.parse_p2p_info(payload)
+        self.assertEqual(ip, "::1")
+        self.assertEqual(port, 8080)
+
+
 if __name__ == '__main__':
     unittest.main()
