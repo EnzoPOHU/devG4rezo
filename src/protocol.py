@@ -219,3 +219,76 @@ class Protocol:
         error_code = ErrorCode(payload[0])
         message, _ = Protocol.decode_string_16(payload, 1)
         return error_code, message
+
+    # ==================== Room Message Builders ====================
+    
+    @staticmethod
+    def build_join_room(room_name: str) -> bytes:
+        """Build JOIN_ROOM message"""
+        if not Protocol.validate_room_name(room_name):
+            raise ValueError(f"Invalid room name: {room_name}")
+        payload = Protocol.encode_string(room_name)
+        return Protocol.encode_message(MessageType.JOIN_ROOM, payload)
+    
+    @staticmethod
+    def build_leave_room(room_name: str) -> bytes:
+        """Build LEAVE_ROOM message"""
+        payload = Protocol.encode_string(room_name)
+        return Protocol.encode_message(MessageType.LEAVE_ROOM, payload)
+    
+    @staticmethod
+    def build_ack_join(status: int, message: str = "") -> bytes:
+        """Build ACK_JOIN response"""
+        payload = struct.pack('B', status) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.ACK_JOIN, payload)
+    
+    @staticmethod
+    def build_ack_leave(status: int) -> bytes:
+        """Build ACK_LEAVE response"""
+        payload = struct.pack('B', status)
+        return Protocol.encode_message(MessageType.ACK_LEAVE, payload)
+    
+    @staticmethod
+    def build_room_list(rooms: list) -> bytes:
+        """Build ROOM_LIST message"""
+        payload = struct.pack('>H', len(rooms))
+        for room in rooms:
+            payload += Protocol.encode_string(room)
+        return Protocol.encode_message(MessageType.ROOM_LIST, payload)
+    
+    @staticmethod
+    def build_list_rooms() -> bytes:
+        """Build LIST_ROOMS request"""
+        return Protocol.encode_message(MessageType.LIST_ROOMS)
+    
+    # ==================== Room Message Parsers ====================
+    
+    @staticmethod
+    def parse_join_room(payload: bytes) -> str:
+        """Parse JOIN_ROOM payload, returns room_name"""
+        room_name, _ = Protocol.decode_string(payload, 0)
+        return room_name
+    
+    @staticmethod
+    def parse_leave_room(payload: bytes) -> str:
+        """Parse LEAVE_ROOM payload, returns room_name"""
+        room_name, _ = Protocol.decode_string(payload, 0)
+        return room_name
+    
+    @staticmethod
+    def parse_ack_join(payload: bytes) -> Tuple[int, str]:
+        """Parse ACK_JOIN payload, returns (status, message)"""
+        status = payload[0]
+        message, _ = Protocol.decode_string_16(payload, 1)
+        return status, message
+    
+    @staticmethod
+    def parse_room_list(payload: bytes) -> list:
+        """Parse ROOM_LIST payload, returns list of room names"""
+        count = struct.unpack('>H', payload[:2])[0]
+        rooms = []
+        offset = 2
+        for _ in range(count):
+            room, offset = Protocol.decode_string(payload, offset)
+            rooms.append(room)
+        return rooms
