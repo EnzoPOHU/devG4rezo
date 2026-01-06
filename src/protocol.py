@@ -1,0 +1,221 @@
+"""
+Protocol module for G4Rezo Chat Application
+Handles message encoding/decoding according to PROTOCOL.md
+"""
+
+import struct
+from enum import IntEnum
+from typing import Tuple, Optional, Any
+
+
+class MessageType(IntEnum):
+    """Message type codes for client-server communication"""
+    # Client -> Server
+    CONNECT = 0x01
+    JOIN_ROOM = 0x02
+    LEAVE_ROOM = 0x03
+    MSG_ROOM = 0x04
+    MSG_PRIVATE = 0x05
+    LIST_ROOMS = 0x06
+    LIST_USERS = 0x07
+    DISCONNECT = 0x08
+    P2P_REQUEST = 0x09
+    P2P_ACCEPT = 0x0A
+    P2P_REFUSE = 0x0B
+    
+    # Server -> Client
+    ACK_CONNECT = 0x81
+    ACK_JOIN = 0x82
+    ACK_LEAVE = 0x83
+    RECV_MSG = 0x84
+    RECV_PRIVATE = 0x85
+    ROOM_LIST = 0x86
+    USER_LIST = 0x87
+    USER_JOINED = 0x88
+    USER_LEFT = 0x89
+    ERROR = 0x8A
+    BROADCAST = 0x8B
+    P2P_INFO = 0x8C
+    KICKED = 0x8D
+    REDIRECT = 0x8E
+    
+    # Admin
+    ADMIN_AUTH = 0xA1
+    ADMIN_KICK = 0xA2
+    ADMIN_BROADCAST = 0xA3
+    ADMIN_LIST = 0xA4
+    ADMIN_INFO = 0xA5
+
+
+class ErrorCode(IntEnum):
+    """Error codes for protocol errors"""
+    PSEUDO_TAKEN = 0x01
+    ROOM_NOT_FOUND = 0x02
+    USER_NOT_FOUND = 0x03
+    NOT_AUTHORIZED = 0x04
+    INVALID_FORMAT = 0x05
+    SERVER_FULL = 0x06
+    CONNECTION_REFUSED = 0x07
+
+
+class BroadcastType(IntEnum):
+    """Broadcast target types"""
+    ALL = 0x01
+    ROOM = 0x02
+    PRIVATE = 0x03
+
+
+class Protocol:
+    """Protocol encoder/decoder for G4Rezo messages"""
+    
+    HEADER_SIZE = 6  # 4 bytes size + 2 bytes type
+    MAX_PAYLOAD_SIZE = 65535
+    MIN_PSEUDO_LENGTH = 3
+    MAX_PSEUDO_LENGTH = 32
+    MAX_ROOM_LENGTH = 64
+    
+    @staticmethod
+    def encode_message(msg_type: MessageType, payload: bytes = b'') -> bytes:
+        """
+        Encode a message with header (size + type) and payload
+        
+        Args:
+            msg_type: The message type code
+            payload: The payload bytes
+            
+        Returns:
+            Complete encoded message
+        """
+        if len(payload) > Protocol.MAX_PAYLOAD_SIZE:
+            raise ValueError(f"Payload too large: {len(payload)} > {Protocol.MAX_PAYLOAD_SIZE}")
+        
+        # Size = type (2 bytes) + payload length
+        size = 2 + len(payload)
+        header = struct.pack('>I', size) + struct.pack('>H', msg_type)
+        return header + payload
+    
+    @staticmethod
+    def decode_header(data: bytes) -> Tuple[int, MessageType]:
+        """
+        Decode message header
+        
+        Args:
+            data: At least 6 bytes of header data
+            
+        Returns:
+            Tuple of (payload_size, message_type)
+        """
+        if len(data) < Protocol.HEADER_SIZE:
+            raise ValueError(f"Header too short: {len(data)} < {Protocol.HEADER_SIZE}")
+        
+        size = struct.unpack('>I', data[:4])[0]
+        msg_type = struct.unpack('>H', data[4:6])[0]
+        payload_size = size - 2  # Subtract type size
+        
+        return payload_size, MessageType(msg_type)
+    
+    @staticmethod
+    def encode_string(s: str) -> bytes:
+        """Encode a string with 1-byte length prefix"""
+        encoded = s.encode('utf-8')
+        if len(encoded) > 255:
+            raise ValueError(f"String too long: {len(encoded)} > 255")
+        return struct.pack('B', len(encoded)) + encoded
+    
+    @staticmethod
+    def encode_string_16(s: str) -> bytes:
+        """Encode a string with 2-byte length prefix"""
+        encoded = s.encode('utf-8')
+        if len(encoded) > 65535:
+            raise ValueError(f"String too long: {len(encoded)} > 65535")
+        return struct.pack('>H', len(encoded)) + encoded
+    
+    @staticmethod
+    def decode_string(data: bytes, offset: int = 0) -> Tuple[str, int]:
+        """
+        Decode a string with 1-byte length prefix
+        
+        Returns:
+            Tuple of (decoded_string, new_offset)
+        """
+        length = data[offset]
+        start = offset + 1
+        end = start + length
+        return data[start:end].decode('utf-8'), end
+    
+    @staticmethod
+    def decode_string_16(data: bytes, offset: int = 0) -> Tuple[str, int]:
+        """
+        Decode a string with 2-byte length prefix
+        
+        Returns:
+            Tuple of (decoded_string, new_offset)
+        """
+        length = struct.unpack('>H', data[offset:offset+2])[0]
+        start = offset + 2
+        end = start + length
+        return data[start:end].decode('utf-8'), end
+    
+    @staticmethod
+    def validate_pseudo(pseudo: str) -> bool:
+        """Validate pseudo according to protocol rules"""
+        if not pseudo:
+            return False
+        if len(pseudo) < Protocol.MIN_PSEUDO_LENGTH:
+            return False
+        if len(pseudo) > Protocol.MAX_PSEUDO_LENGTH:
+            return False
+        return pseudo.isalnum()
+    
+    @staticmethod
+    def validate_room_name(room: str) -> bool:
+        """Validate room name according to protocol rules"""
+        if not room:
+            return False
+        if len(room) > Protocol.MAX_ROOM_LENGTH:
+            return False
+        return all(c.isalnum() or c == '_' for c in room)
+    
+    # ==================== Message Builders ====================
+    
+    @staticmethod
+    def build_connect(pseudo: str) -> bytes:
+        """Build CONNECT message"""
+        if not Protocol.validate_pseudo(pseudo):
+            raise ValueError(f"Invalid pseudo: {pseudo}")
+        payload = Protocol.encode_string(pseudo)
+        return Protocol.encode_message(MessageType.CONNECT, payload)
+    
+    @staticmethod
+    def build_ack_connect(status: int, message: str = "") -> bytes:
+        """Build ACK_CONNECT response"""
+        payload = struct.pack('B', status) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.ACK_CONNECT, payload)
+    
+    @staticmethod
+    def build_error(error_code: ErrorCode, message: str) -> bytes:
+        """Build ERROR message"""
+        payload = struct.pack('B', error_code) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.ERROR, payload)
+    
+    # ==================== Message Parsers ====================
+    
+    @staticmethod
+    def parse_connect(payload: bytes) -> str:
+        """Parse CONNECT message payload, returns pseudo"""
+        pseudo, _ = Protocol.decode_string(payload, 0)
+        return pseudo
+    
+    @staticmethod
+    def parse_ack_connect(payload: bytes) -> Tuple[int, str]:
+        """Parse ACK_CONNECT payload, returns (status, message)"""
+        status = payload[0]
+        message, _ = Protocol.decode_string_16(payload, 1)
+        return status, message
+    
+    @staticmethod
+    def parse_error(payload: bytes) -> Tuple[ErrorCode, str]:
+        """Parse ERROR payload, returns (error_code, message)"""
+        error_code = ErrorCode(payload[0])
+        message, _ = Protocol.decode_string_16(payload, 1)
+        return error_code, message
