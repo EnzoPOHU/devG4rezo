@@ -23,6 +23,12 @@ class MessageType(IntEnum):
     P2P_ACCEPT = 0x0A
     P2P_REFUSE = 0x0B
     
+    # Sequence messages (for multi-step operations)
+    SEQ_START = 0x10
+    SEQ_DATA = 0x11
+    SEQ_END = 0x12
+    SEQ_CANCEL = 0x13
+    
     # Server -> Client
     ACK_CONNECT = 0x81
     ACK_JOIN = 0x82
@@ -39,12 +45,24 @@ class MessageType(IntEnum):
     KICKED = 0x8D
     REDIRECT = 0x8E
     
+    # Sequence acknowledgements
+    ACK_SEQ_START = 0x90
+    ACK_SEQ_DATA = 0x91
+    ACK_SEQ_END = 0x92
+    
     # Admin
     ADMIN_AUTH = 0xA1
     ADMIN_KICK = 0xA2
     ADMIN_BROADCAST = 0xA3
     ADMIN_LIST = 0xA4
     ADMIN_INFO = 0xA5
+
+
+class SequenceType(IntEnum):
+    """Types of multi-step sequences"""
+    FILE_TRANSFER = 0x01
+    MULTI_PART_MSG = 0x02
+    CUSTOM = 0xFF
 
 
 class ErrorCode(IntEnum):
