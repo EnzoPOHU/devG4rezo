@@ -160,6 +160,149 @@ class ChatClient:
     def is_connected(self) -> bool:
         """Check if client is connected"""
         return self.connected
+    
+    def get_current_room(self) -> Optional[str]:
+        """Get current room name"""
+        return self.current_room
+
+    def join_room(self, room_name: str) -> bool:
+        """
+        Join a chat room
+        
+        Args:
+            room_name: Name of the room to join
+            
+        Returns:
+            True if joined successfully, False otherwise
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return False
+        
+        if not Protocol.validate_room_name(room_name):
+            print(f"Erreur: Nom de room invalide. Max {Protocol.MAX_ROOM_LENGTH} caractères alphanumériques ou underscore.")
+            return False
+        
+        try:
+            join_msg = Protocol.build_join_room(room_name)
+            self.socket.sendall(join_msg)
+            
+            response = self._receive_message()
+            if response is None:
+                print("Erreur: Pas de réponse du serveur")
+                return False
+            
+            msg_type, payload = response
+            
+            if msg_type == MessageType.ACK_JOIN:
+                status, message = Protocol.parse_ack_join(payload)
+                if status == 0:  # Success
+                    self.current_room = room_name
+                    print(f"Vous avez rejoint la room '{room_name}'")
+                    return True
+                else:
+                    print(f"Impossible de rejoindre la room: {message}")
+                    return False
+                    
+            elif msg_type == MessageType.ERROR:
+                error_code, message = Protocol.parse_error(payload)
+                print(f"Erreur ({error_code.name}): {message}")
+                return False
+                
+            else:
+                print(f"Réponse inattendue: {msg_type}")
+                return False
+                
+        except Exception as e:
+            print(f"Erreur lors de la connexion à la room: {e}")
+            return False
+    
+    def leave_room(self) -> bool:
+        """
+        Leave current room
+        
+        Returns:
+            True if left successfully, False otherwise
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return False
+        
+        if not self.current_room:
+            print("Erreur: Vous n'êtes dans aucune room")
+            return False
+        
+        try:
+            leave_msg = Protocol.build_leave_room(self.current_room)
+            self.socket.sendall(leave_msg)
+            
+            response = self._receive_message()
+            if response is None:
+                print("Erreur: Pas de réponse du serveur")
+                return False
+            
+            msg_type, payload = response
+            
+            if msg_type == MessageType.ACK_LEAVE:
+                old_room = self.current_room
+                self.current_room = None
+                print(f"Vous avez quitté la room '{old_room}'")
+                return True
+            else:
+                print(f"Réponse inattendue: {msg_type}")
+                return False
+                
+        except Exception as e:
+            print(f"Erreur lors de la déconnexion de la room: {e}")
+            return False
+    
+    def list_rooms(self) -> Optional[list]:
+        """
+        Get list of available rooms
+        
+        Returns:
+            List of room names or None on error
+        """
+        if not self.connected:
+            print("Erreur: Non connecté au serveur")
+            return None
+        
+        try:
+            list_msg = Protocol.build_list_rooms()
+            self.socket.sendall(list_msg)
+            
+            response = self._receive_message()
+            if response is None:
+                print("Erreur: Pas de réponse du serveur")
+                return None
+            
+            msg_type, payload = response
+            
+            if msg_type == MessageType.ROOM_LIST:
+                rooms = Protocol.parse_room_list(payload)
+                return rooms
+            else:
+                print(f"Réponse inattendue: {msg_type}")
+                return None
+                
+        except Exception as e:
+            print(f"Erreur lors de la récupération des rooms: {e}")
+            return None
+
+
+def get_room_from_user() -> str:
+    """
+    Interactive function to get room name from user
+    
+    Returns:
+        Valid room name string
+    """
+    while True:
+        room = input("Entrez le nom de la room: ").strip()
+        if Protocol.validate_room_name(room):
+            return room
+        else:
+            print(f"Nom de room invalide. Max {Protocol.MAX_ROOM_LENGTH} caractères alphanumériques ou underscore.")
 
 
 def get_pseudo_from_user() -> str:
@@ -183,4 +326,10 @@ if __name__ == "__main__":
     pseudo = get_pseudo_from_user()
     if client.connect(pseudo):
         print(f"Bienvenue {client.get_pseudo()}!")
+        
+        # Join a room
+        room = get_room_from_user()
+        if client.join_room(room):
+            print(f"Vous êtes dans la room '{client.get_current_room()}'")
+        
         client.disconnect()
