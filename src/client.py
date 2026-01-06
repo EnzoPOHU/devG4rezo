@@ -421,6 +421,13 @@ class ChatClient:
                     self.connected = False
                     break
                 
+                elif msg_type == MessageType.BROADCAST:
+                    sender, message = Protocol.parse_broadcast(payload)
+                    if self._message_handlers.get('broadcast'):
+                        self._message_handlers['broadcast'](sender, message)
+                    else:
+                        print(f"\n[📢 {sender}]: {message}")
+                
                 elif msg_type == MessageType.ERROR:
                     error_code, message = Protocol.parse_error(payload)
                     print(f"\nErreur: {message}")

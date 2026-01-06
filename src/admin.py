@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional, Dict, List
 from datetime import datetime
-from protocol import Protocol, MessageType, ErrorCode
+from protocol import Protocol, MessageType, ErrorCode, BroadcastType
 
 
 @dataclass
@@ -111,6 +111,42 @@ class AdminClient:
             return False
         except Exception as e:
             print(f"Error kicking user: {e}")
+            return False
+    
+    def broadcast_all(self, message: str) -> bool:
+        """Broadcast message to all connected clients"""
+        return self._broadcast(BroadcastType.ALL, message, '')
+    
+    def broadcast_room(self, room_name: str, message: str) -> bool:
+        """Broadcast message to a specific room"""
+        return self._broadcast(BroadcastType.ROOM, message, room_name)
+    
+    def broadcast_private(self, pseudo: str, message: str) -> bool:
+        """Send message to a specific user"""
+        return self._broadcast(BroadcastType.PRIVATE, message, pseudo)
+    
+    def _broadcast(self, broadcast_type, message: str, target: str) -> bool:
+        """Internal broadcast method"""
+        if not self.socket or not self.authenticated:
+            return False
+        
+        try:
+            broadcast_msg = Protocol.build_admin_broadcast(broadcast_type, message, target)
+            self.socket.sendall(broadcast_msg)
+            
+            # Wait for response
+            response = self._receive_message()
+            if response:
+                msg_type, payload = response
+                if msg_type == MessageType.ACK_CONNECT:
+                    return True
+                elif msg_type == MessageType.ERROR:
+                    error_code, msg = Protocol.parse_error(payload)
+                    print(f"Broadcast failed: {msg}")
+                    return False
+            return False
+        except Exception as e:
+            print(f"Error broadcasting: {e}")
             return False
     
     def _receive_message(self):
