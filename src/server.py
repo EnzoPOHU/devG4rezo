@@ -129,39 +129,55 @@ class ChatServer:
             
             msg_type, payload = msg
             
-            if msg_type != MessageType.CONNECT:
-                logger.warning(f"Expected CONNECT, got {msg_type} from {address}")
-                error_msg = Protocol.build_error(ErrorCode.INVALID_FORMAT, "Expected CONNECT message")
-                self._send_message(client_socket, error_msg)
-                client_socket.close()
-                return
-            
-            # Parse pseudo and validate
-            pseudo = Protocol.parse_connect(payload)
-            
-            if not Protocol.validate_pseudo(pseudo):
-                error_msg = Protocol.build_error(ErrorCode.INVALID_FORMAT, "Invalid pseudo format")
-                self._send_message(client_socket, error_msg)
-                client_socket.close()
-                return
-            
-            # Check if pseudo is taken
-            with self.clients_lock:
-                if pseudo in self.clients:
-                    error_msg = Protocol.build_error(ErrorCode.PSEUDO_TAKEN, f"Pseudo '{pseudo}' is already taken")
+            if msg_type == MessageType.CONNECT:
+                # Parse pseudo and validate
+                pseudo = Protocol.parse_connect(payload)
+                
+                if not Protocol.validate_pseudo(pseudo):
+                    error_msg = Protocol.build_error(ErrorCode.INVALID_FORMAT, "Invalid pseudo format")
                     self._send_message(client_socket, error_msg)
                     client_socket.close()
                     return
                 
-                # Register client
-                client_info.pseudo = pseudo
-                self.clients[pseudo] = client_info
-                self.client_sockets[client_socket] = pseudo
-            
-            # Send ACK_CONNECT
-            ack_msg = Protocol.build_ack_connect(0, f"Welcome {pseudo}!")
-            self._send_message(client_socket, ack_msg)
-            logger.info(f"Client '{pseudo}' connected from {address}")
+                # Check if pseudo is taken
+                with self.clients_lock:
+                    if pseudo in self.clients:
+                        error_msg = Protocol.build_error(ErrorCode.PSEUDO_TAKEN, f"Pseudo '{pseudo}' is already taken")
+                        self._send_message(client_socket, error_msg)
+                        client_socket.close()
+                        return
+                    
+                    # Register client
+                    client_info.pseudo = pseudo
+                    self.clients[pseudo] = client_info
+                    self.client_sockets[client_socket] = pseudo
+                
+                # Send ACK_CONNECT
+                ack_msg = Protocol.build_ack_connect(0, f"Welcome {pseudo}!")
+                self._send_message(client_socket, ack_msg)
+                logger.info(f"Client '{pseudo}' connected from {address}")
+                
+            elif msg_type == MessageType.ADMIN_AUTH:
+                # Handle admin auth
+                self._handle_admin_auth(client_socket, client_info, payload)
+                if client_info.is_admin:
+                    # Register as admin client
+                    pseudo = "admin"
+                    with self.clients_lock:
+                        client_info.pseudo = pseudo
+                        self.clients[pseudo] = client_info
+                        self.client_sockets[client_socket] = pseudo
+                    logger.info(f"Admin connected from {address}")
+                else:
+                    # Auth failed, already sent error
+                    client_socket.close()
+                    return
+            else:
+                logger.warning(f"Expected CONNECT or ADMIN_AUTH, got {msg_type} from {address}")
+                error_msg = Protocol.build_error(ErrorCode.INVALID_FORMAT, "Expected CONNECT or ADMIN_AUTH message")
+                self._send_message(client_socket, error_msg)
+                client_socket.close()
+                return
             
             # Main client loop
             self._client_loop(client_socket, client_info)
@@ -377,7 +393,7 @@ class ChatServer:
         
         if token == self.admin_token:
             client_info.is_admin = True
-            ack_msg = Protocol.build_ack_connect(0, "Admin authentication successful")
+            ack_msg = Protocol.build_ack_admin_auth(0, "Admin authentication successful")
             self._send_message(client_socket, ack_msg)
             logger.info(f"Admin authenticated from {client_info.address}")
         else:

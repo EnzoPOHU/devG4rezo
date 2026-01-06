@@ -56,6 +56,7 @@ class MessageType(IntEnum):
     ADMIN_BROADCAST = 0xA3
     ADMIN_LIST = 0xA4
     ADMIN_INFO = 0xA5
+    ACK_ADMIN_AUTH = 0xA6
 
 
 class SequenceType(IntEnum):
@@ -279,6 +280,12 @@ class Protocol:
         """Build LIST_ROOMS request"""
         return Protocol.encode_message(MessageType.LIST_ROOMS)
     
+    @staticmethod
+    def build_list_users(room_name: str) -> bytes:
+        """Build LIST_USERS request for a specific room"""
+        payload = Protocol.encode_string(room_name)
+        return Protocol.encode_message(MessageType.LIST_USERS, payload)
+    
     # ==================== Room Message Parsers ====================
     
     @staticmethod
@@ -418,6 +425,19 @@ class Protocol:
         """Build ADMIN_AUTH message"""
         payload = Protocol.encode_string_16(token)
         return Protocol.encode_message(MessageType.ADMIN_AUTH, payload)
+    
+    @staticmethod
+    def build_ack_admin_auth(status: int, message: str = "") -> bytes:
+        """Build ACK_ADMIN_AUTH response"""
+        payload = struct.pack('B', status) + Protocol.encode_string_16(message)
+        return Protocol.encode_message(MessageType.ACK_ADMIN_AUTH, payload)
+    
+    @staticmethod
+    def parse_ack_admin_auth(payload: bytes) -> Tuple[int, str]:
+        """Parse ACK_ADMIN_AUTH payload, returns (status, message)"""
+        status = payload[0]
+        message, _ = Protocol.decode_string_16(payload, 1)
+        return status, message
     
     @staticmethod
     def parse_admin_auth(payload: bytes) -> str:
